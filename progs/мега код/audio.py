@@ -151,5 +151,49 @@ def main():
         stream.stop_stream(); stream.close(); p.terminate()
 
 
+# ========== Публичный API для main.py ==========
+
+_listen = None
+_close = None
+
+def _init_listen():
+    global _listen, _close
+    if _listen is not None:
+        return
+    model = vosk.Model(MODEL_PATH)
+    grammar_json = json.dumps(GRAMMAR_WORDS, ensure_ascii=False)
+    rec = vosk.KaldiRecognizer(model, VOSK_RATE, grammar_json)
+
+    p = pyaudio.PyAudio()
+    native_rate = int(p.get_default_input_device_info()["defaultSampleRate"])
+    print(f"Микрофон: {native_rate} Hz → ресемплинг до {VOSK_RATE} Hz")
+    stream = p.open(format=pyaudio.paInt16, channels=1, rate=native_rate,
+                    input=True, frames_per_buffer=8000)
+    stream.start_stream()
+
+    def _listen_impl():
+        while True:
+            move = listen_once(rec, stream, native_rate)
+            if move is not None:
+                return move
+
+    def _close_impl():
+        stream.stop_stream(); stream.close(); p.terminate()
+
+    _listen = _listen_impl
+    _close = _close_impl
+
+
+def listen() -> str:
+    """Блокирующе слушает микрофон и возвращает ход / 'stop' / 'cancel'."""
+    _init_listen()
+    return _listen()
+
+
+def close() -> None:
+    """Освобождает микрофон. Можно не вызывать — процесс всё равно завершится."""
+    if _close is not None:
+        _close()
+
 if __name__ == "__main__":
     main()
